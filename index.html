@@ -3,79 +3,59 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>ToolBox: モバイル・ハートエディタ</title>
+    <title>ToolBox: 透過ハートフォト</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <!-- スマホのジェスチャー操作用ライブラリ -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js"></script>
     <style>
-        body { font-family: sans-serif; background: #f0f0f0; margin: 0; display: flex; flex-direction: column; align-items: center; padding: 10px; }
+        body { font-family: sans-serif; background: #f0f0f0; margin: 0; display: flex; flex-direction: column; align-items: center; padding: 15px; }
         
-        /* プレビューエリアをスマホサイズにレスポンシブ化 */
+        /* 編集画面の背景（透過を視覚化） */
         #export-area { 
             position: relative; width: 100%; max-width: 400px; aspect-ratio: 850 / 800; 
             border: 1px solid #ddd; overflow: hidden; touch-action: none;
-        }
-
-        .transparent-bg {
             background-image: linear-gradient(45deg, #eee 25%, transparent 25%, transparent 75%, #eee 75%), 
                               linear-gradient(45deg, #eee 25%, white 25%, white 75%, #eee 75%);
-            background-size: 10px 10px;
+            background-size: 15px 15px;
         }
 
-        .photo-slot { 
-            position: absolute; border: 1px dashed #ccc; background: rgba(255,255,255,0.5); 
-            overflow: hidden; display: flex; align-items: center; justify-content: center;
-        }
+        .photo-slot { position: absolute; border: 1px dashed #bbb; background: rgba(255,255,255,0.4); overflow: hidden; display: flex; align-items: center; justify-content: center; }
         .img-container { width: 100%; height: 100%; position: relative; pointer-events: none; }
         .img-container img { position: absolute; transform-origin: center; pointer-events: none; }
         
-        .text-element {
-            position: absolute; cursor: move; padding: 5px; border: 2px transparent dashed;
-            user-select: none; white-space: nowrap; font-size: 16px;
+        .controls { margin-top: 20px; width: 100%; max-width: 400px; }
+        .save-btn { width: 100%; padding: 15px; cursor: pointer; background: #2980b9; color: white; border: none; border-radius: 8px; font-weight: bold; font-size: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        
+        /* オーバーレイ表示（透過背景を維持） */
+        #overlay { 
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.85); z-index: 100; flex-direction: column; align-items: center; justify-content: center; color: white; 
         }
-        .text-element.selected { border-color: #3498db; background: rgba(52, 152, 219, 0.1); }
+        #overlay img { 
+            max-width: 90%; max-height: 70%; border: 1px solid #555;
+            background-image: linear-gradient(45deg, #333 25%, transparent 25%, transparent 75%, #333 75%), 
+                              linear-gradient(45deg, #333 25%, #444 25%, #444 75%, #333 75%);
+            background-size: 10px 10px;
+        }
+        .close-btn { margin-top: 25px; padding: 12px 30px; background: #e74c3c; color: white; border-radius: 5px; font-weight: bold; }
 
-        .controls { margin-top: 15px; width: 100%; max-width: 400px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; background: #fff; padding: 15px; border-radius: 10px; box-sizing: border-box; }
-        .control-group { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 80px; }
-        label { font-size: 10px; font-weight: bold; color: #777; }
-        
-        button { padding: 10px; cursor: pointer; background: #2980b9; color: white; border: none; border-radius: 5px; font-weight: bold; font-size: 12px; }
-        button.add-text { background: #e67e22; }
-        button.save-btn { background: #27ae60; width: 100%; }
-        
-        input[type="color"] { width: 100%; height: 30px; }
-        input[type="number"] { width: 100%; }
         input[type="file"] { display: none; }
+        .hint { color: #888; font-size: 0.8em; margin-top: 10px; text-align: center; }
     </style>
 </head>
 <body>
 
-    <div id="export-area" class="transparent-bg"></div>
+    <div id="export-area"></div>
+    <div class="controls"><button class="save-btn" onclick="generateTransparentImage()">保存する</button></div>
 
-    <div class="controls">
-        <div class="control-group">
-            <label>写真/文字</label>
-            <button class="add-text" onclick="addText()">＋文字</button>
-        </div>
-        <div class="control-group">
-            <label>背景色</label>
-            <input type="color" id="bgColor" value="#ffffff" oninput="changeBgColor()">
-        </div>
-        <div class="control-group">
-            <label>文字色</label>
-            <input type="color" id="textColor" oninput="updateTextStyle()">
-        </div>
-        <div class="control-group" style="flex: 2;">
-            <label>保存</label>
-            <button class="save-btn" onclick="saveAsPNG()">PNG保存</button>
-        </div>
+    <div id="overlay">
+        <p style="margin-bottom:15px;">画像を長押しして「保存」してください</p>
+        <img id="finalImage">
+        <div class="close-btn" onclick="document.getElementById('overlay').style.display='none'">やり直す</div>
     </div>
 
     <input type="file" id="fileInput" accept="image/*">
 
     <script>
-        // スマホ用に座標計算を比率化
-        const baseW = 850; const baseH = 800;
         const layoutData = [
             {x: 60, y: 187, w: 100, h: 100}, {x: 60, y: 292, w: 100, h: 100},
             {x: 165, y: 187, w: 205, h: 205}, {x: 165, y: 83, w: 100, h: 100},
@@ -90,106 +70,35 @@
         const area = document.getElementById('export-area');
         const fileInput = document.getElementById('fileInput');
         let activeSlot = null;
-        let selectedText = null;
 
         layoutData.forEach(item => {
             const slot = document.createElement('div');
             slot.className = 'photo-slot';
-            // 比率で配置
-            slot.style.left = (item.x / baseW * 100) + '%';
-            slot.style.top = (item.y / baseH * 100) + '%';
-            slot.style.width = (item.w / baseW * 100) + '%';
-            slot.style.height = (item.h / baseH * 100) + '%';
-            
+            slot.style.left = (item.x / 850 * 100) + '%';
+            slot.style.top = (item.y / 800 * 100) + '%';
+            slot.style.width = (item.w / 850 * 100) + '%';
+            slot.style.height = (item.h / 800 * 100) + '%';
             slot.dataset.scale = 1.0; slot.dataset.posX = 0; slot.dataset.posY = 0;
 
             const mc = new Hammer(slot);
             mc.get('pinch').set({ enable: true });
-
-            // タップで写真選択
-            mc.on('tap', () => {
-                deselectText();
-                if (!slot.querySelector('img')) { activeSlot = slot; fileInput.click(); }
-                else { selectSlot(slot); }
-            });
-
-            // ドラッグ操作
+            mc.on('tap', () => { activeSlot = slot; fileInput.click(); });
             mc.on('pan', (ev) => {
                 const img = slot.querySelector('img'); if (!img) return;
-                const startX = parseFloat(slot.dataset.lastX || 0);
-                const startY = parseFloat(slot.dataset.lastY || 0);
-                slot.dataset.posX = startX + ev.deltaX / 2;
-                slot.dataset.posY = startY + ev.deltaY / 2;
+                const startX = parseFloat(slot.dataset.lastX || 0), startY = parseFloat(slot.dataset.lastY || 0);
+                slot.dataset.posX = startX + ev.deltaX / 2; slot.dataset.posY = startY + ev.deltaY / 2;
                 updateTransform(slot);
-                if (ev.isFinal) {
-                    slot.dataset.lastX = slot.dataset.posX;
-                    slot.dataset.lastY = slot.dataset.posY;
-                }
+                if (ev.isFinal) { slot.dataset.lastX = slot.dataset.posX; slot.dataset.lastY = slot.dataset.posY; }
             });
-
-            // ピンチ操作（ズーム）
             mc.on('pinchmove', (ev) => {
                 const img = slot.querySelector('img'); if (!img) return;
                 const startScale = parseFloat(slot.dataset.lastScale || 1.0);
                 slot.dataset.scale = Math.max(0.1, startScale * ev.scale);
                 updateTransform(slot);
-                if (ev.isFinal) {
-                    slot.dataset.lastScale = slot.dataset.scale;
-                }
+                if (ev.isFinal) { slot.dataset.lastScale = slot.dataset.scale; }
             });
-
             area.appendChild(slot);
         });
-
-        function selectSlot(slot) {
-            document.querySelectorAll('.photo-slot').forEach(s => s.style.zIndex = 1);
-            slot.style.zIndex = 2;
-        }
-
-        function changeBgColor() {
-            area.classList.remove('transparent-bg');
-            area.style.backgroundColor = document.getElementById('bgColor').value;
-        }
-
-        function addText() {
-            const txt = document.createElement('div');
-            txt.className = 'text-element'; txt.innerText = 'Tap to Edit';
-            txt.style.cssText = `left:40%; top:40%; color:#333; font-weight:bold;`;
-            
-            const mc = new Hammer(txt);
-            mc.on('tap', (e) => { e.srcEvent.stopPropagation(); selectText(txt); });
-            mc.on('press', () => { const n = prompt('編集:', txt.innerText); if (n) txt.innerText = n; });
-            mc.on('pan', (ev) => {
-                if (selectedText !== txt) return;
-                const startX = parseFloat(txt.dataset.lastX || txt.offsetLeft);
-                const startY = parseFloat(txt.dataset.lastY || txt.offsetTop);
-                txt.style.left = (startX + ev.deltaX) + 'px';
-                txt.style.top = (startY + ev.deltaY) + 'px';
-                if (ev.isFinal) {
-                    txt.dataset.lastX = txt.offsetLeft;
-                    txt.dataset.lastY = txt.offsetTop;
-                }
-            });
-
-            area.appendChild(txt);
-            selectText(txt);
-        }
-
-        function selectText(el) {
-            deselectText(); selectedText = el; el.classList.add('selected');
-            document.getElementById('textColor').value = rgbToHex(el.style.color);
-        }
-
-        function deselectText() { if (selectedText) selectedText.classList.remove('selected'); selectedText = null; }
-
-        function updateTextStyle() {
-            if (selectedText) selectedText.style.color = document.getElementById('textColor').value;
-        }
-
-        function rgbToHex(rgb) {
-            const res = rgb.match(/\d+/g);
-            return res ? "#" + res.slice(0,3).map(x => parseInt(x).toString(16).padStart(2, '0')).join('') : '#000000';
-        }
 
         function updateTransform(slot) {
             const img = slot.querySelector('img');
@@ -210,15 +119,17 @@
             }
         };
 
-        function saveAsPNG() {
-            deselectText();
-            document.querySelectorAll('.photo-slot').forEach(s => s.style.border = "none");
+        function generateTransparentImage() {
+            const slots = document.querySelectorAll('.photo-slot');
+            slots.forEach(s => s.style.border = "none");
+            
+            // 背景を透明(null)に設定してキャプチャ
             html2canvas(area, { backgroundColor: null, useCORS: true, scale: 3 }).then(canvas => {
-                const link = document.createElement('a');
-                link.download = 'heart-collage.png';
-                link.href = canvas.toDataURL();
-                link.click();
-                alert("画像を保存しました（ブラウザのダウンロードを確認してください）");
+                const overlay = document.getElementById('overlay');
+                const finalImage = document.getElementById('finalImage');
+                finalImage.src = canvas.toDataURL("image/png");
+                overlay.style.display = 'flex';
+                slots.forEach(s => { if(!s.querySelector('img')) s.style.border = "1px dashed #bbb"; });
             });
         }
     </script>
